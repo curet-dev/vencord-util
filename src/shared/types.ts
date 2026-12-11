@@ -65,6 +65,8 @@ export interface DiscordInstall {
     branch: DiscordBranch;
     name: string;
     path: string;
+    /** macOS: the launcher app in /Applications, when the real app lives in Application Support. */
+    launcherPath?: string;
     resourcesPath: string;
     version?: string;
     patch: PatchInfo;

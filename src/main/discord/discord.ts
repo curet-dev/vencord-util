@@ -88,16 +88,55 @@ function readBundleVersion(app: string) {
     }
 }
 
+const MAC_DATA_DIRS: Record<DiscordBranch, string> = {
+    stable: "discord",
+    ptb: "discordptb",
+    canary: "discordcanary",
+    development: "discorddevelopment"
+};
+
+const hasAsar = (resources: string) => rawFs.existsSync(join(resources, "app.asar")) || rawFs.existsSync(join(resources, "_app.asar"));
+
+/**
+ * Newer macOS builds ship a small launcher in /Applications and keep the real app (with app.asar) in
+ * ~/Library/Application Support/<branch>/app-<version>/<Name>.app, similar to the Windows layout.
+ */
+function findMacLauncherInstall(branch: DiscordBranch, launchers: string[]): InstallLocation[] {
+    const base = join(homedir(), "Library", "Application Support", MAC_DATA_DIRS[branch]);
+    let entries: string[];
+    try {
+        entries = rawFs.readdirSync(base);
+    } catch {
+        return [];
+    }
+    const latest = entries
+        .filter(name => name.startsWith("app-") && hasAsar(join(base, name, MAC_APPS[branch], "Contents", "Resources")))
+        .map(name => name.slice(4))
+        .sort(compareVersions)
+        .at(-1);
+    if (!latest) return [];
+    const app = join(base, `app-${latest}`, MAC_APPS[branch]);
+    const launcherPath = launchers.find(candidate => rawFs.existsSync(candidate));
+    return [{ id: base, branch, name: LABELS[branch], path: app, launcherPath, resourcesPath: join(app, "Contents", "Resources"), version: latest }];
+}
+
 function findMacInstalls(): InstallLocation[] {
-    return ["/Applications", join(homedir(), "Applications")].flatMap(base =>
-        BRANCHES.flatMap(branch => {
+    const roots = ["/Applications", join(homedir(), "Applications")];
+    return BRANCHES.flatMap(branch => {
+        const legacy = roots.flatMap(base => {
             const app = join(base, MAC_APPS[branch]);
             const resources = join(app, "Contents", "Resources");
-            const valid = rawFs.existsSync(join(resources, "app.asar")) || rawFs.existsSync(join(resources, "_app.asar"));
-            if (!valid) return [];
+            if (!hasAsar(resources)) return [];
             return [{ id: app, branch, name: LABELS[branch], path: app, resourcesPath: resources, version: readBundleVersion(app) }];
-        })
-    );
+        });
+        return [
+            ...legacy,
+            ...findMacLauncherInstall(
+                branch,
+                roots.map(base => join(base, MAC_APPS[branch]))
+            )
+        ];
+    });
 }
 
 function officialDataDirs() {
@@ -178,7 +217,7 @@ export async function closeDiscord(install: DiscordInstall, ctx?: TaskContext) {
 
 export function launchDiscord(install: DiscordInstall) {
     if (!isWindows) {
-        spawn("open", ["-a", install.path], { detached: true, stdio: "ignore" }).unref();
+        spawn("open", ["-a", install.launcherPath ?? install.path], { detached: true, stdio: "ignore" }).unref();
         return;
     }
     const executable = `${WINDOWS_DIRS[install.branch]}.exe`;

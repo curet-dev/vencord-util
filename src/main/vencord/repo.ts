@@ -4,7 +4,7 @@ import type { UpdateCommit, UpdateInfo, VencordStatus } from "@shared/types";
 import { getConfig, setConfig } from "../core/config";
 import { UserError } from "../core/errors";
 import { notifyChanged } from "../core/events";
-import { gitOutput, tryExec } from "../core/exec";
+import { type ExecError, exec, gitOutput } from "../core/exec";
 import { which } from "../core/path";
 import { isBusy, type TaskContext } from "../core/tasks";
 import { requireTools } from "../core/tools";
@@ -124,8 +124,16 @@ export async function checkVencordUpdates(): Promise<UpdateInfo> {
     if (isBusy()) return getConfig().lastUpdate ?? base;
 
     let info: UpdateInfo;
-    if (!(await tryExec("git", ["fetch", "--quiet", "origin"], { cwd: dir, timeoutMs: 90_000 }))) {
-        info = { ...base, error: "git fetch failed – no connection to GitHub?" };
+    const fetchError = await exec("git", ["fetch", "--quiet", "origin"], { cwd: dir, quiet: true, timeoutMs: 90_000, env: { GIT_TERMINAL_PROMPT: "0" } }).then(
+        () => null,
+        (error: ExecError) => error
+    );
+    if (fetchError) {
+        const detail = fetchError.output
+            .split("\n")
+            .find(line => /fatal|error/i.test(line))
+            ?.trim();
+        info = { ...base, error: detail ? `git fetch failed: ${detail}` : "git fetch failed – no connection to GitHub?" };
     } else if (!(await gitOutput(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], dir))) {
         info = { ...base, error: "The current branch has no upstream." };
     } else {
