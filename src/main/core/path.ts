@@ -9,6 +9,9 @@ const isMac = process.platform === "darwin";
 const PATH_MARKER = "__VU_PATH__";
 
 let resolvedPath = process.env.PATH ?? process.env.Path ?? "";
+let pathVersion = 0;
+let inFlight: Promise<string> | null = null;
+let loaded: Promise<string> | null = null;
 
 export const toolsBinDir = () => join(paths.tools, "node_modules", ".bin");
 
@@ -136,11 +139,45 @@ async function readSystemPath() {
     return [];
 }
 
-export async function refreshPath() {
+function quickPath() {
     const current = (process.env.PATH ?? process.env.Path ?? "").split(delimiter);
     const ownTools = existsSync(toolsBinDir()) ? [toolsBinDir()] : [];
-    resolvedPath = uniquePaths([...ownTools, ...(await readSystemPath()), ...current, ...wellKnownPaths()]).join(delimiter);
-    return resolvedPath;
+    return { current, ownTools };
+}
+
+/**
+ * Re-reads PATH from the system (login shell on macOS, registry on Windows). This is slow – the whole shell profile runs –
+ * so concurrent calls share one run and normal status checks use {@link pathReady} instead.
+ */
+export function refreshPath(): Promise<string> {
+    inFlight ??= (async () => {
+        try {
+            const system = await readSystemPath();
+            const { current, ownTools } = quickPath();
+            resolvedPath = uniquePaths([...ownTools, ...system, ...current, ...wellKnownPaths()]).join(delimiter);
+            pathVersion++;
+            return resolvedPath;
+        } finally {
+            inFlight = null;
+        }
+    })();
+    loaded = inFlight;
+    return inFlight;
+}
+
+/** Resolves once PATH has been read from the system at least once (started at app start). */
+export function pathReady(): Promise<string> {
+    loaded ??= refreshPath();
+    return loaded.catch(() => resolvedPath);
+}
+
+/** Changes whenever PATH was re-read, so results that depend on it can be cached. */
+export const getPathVersion = () => pathVersion;
+
+/** A usable PATH without running the shell, so the app works right away while the real one is read in the background. */
+export function initQuickPath() {
+    const { current, ownTools } = quickPath();
+    resolvedPath = uniquePaths([...ownTools, ...current, ...wellKnownPaths()]).join(delimiter);
 }
 
 export function getSpawnEnv(): NodeJS.ProcessEnv {

@@ -31,7 +31,6 @@ interface State {
     vencord: VencordStatus | null;
     plugins: UserPlugin[];
     task: TaskState | null;
-    logs: LogLine[];
     toasts: Toast[];
     loaded: Record<Scope, boolean>;
     stage: StageResult | null;
@@ -51,6 +50,22 @@ interface State {
 let toastId = 1;
 const MAX_LOGS = 4000;
 
+/** Output lines live in their own store: they change many times per second during a build and must not re-run every selector of the app. */
+export const useLogStore = create<{ logs: LogLine[]; append(lines: LogLine[]): void; clear(): void }>(set => ({
+    logs: [],
+    append: lines =>
+        set(s => {
+            const logs = s.logs.concat(lines);
+            return { logs: logs.length > MAX_LOGS ? logs.slice(-MAX_LOGS + 500) : logs };
+        }),
+    clear: () => set({ logs: [] })
+}));
+
+export async function clearLogs() {
+    await window.vu.clearLogs();
+    useLogStore.getState().clear();
+}
+
 export const useStore = create<State>((set, get) => ({
     page: "dashboard",
     config: null,
@@ -59,7 +74,6 @@ export const useStore = create<State>((set, get) => ({
     vencord: null,
     plugins: [],
     task: null,
-    logs: [],
     toasts: [],
     loaded: { config: false, env: false, discord: false, vencord: false, plugins: false },
     stage: null,
@@ -144,17 +158,13 @@ function scheduleRefresh(scopes: Scope[]) {
 export function initStore() {
     const st = useStore.getState();
     st.refresh();
-    window.vu.getLogs().then(logs => useStore.setState({ logs }));
+    window.vu.getLogs().then(logs => useLogStore.setState({ logs }));
     window.vu.currentTask().then(task => task && useStore.setState({ task }));
     window.vu.appUpdate.state().then(appUpdate => useStore.setState({ appUpdate }));
 
     return window.vu.onEvent(e => {
-        if (e.type === "log") {
-            useStore.setState(s => {
-                const logs = s.logs.length >= MAX_LOGS ? s.logs.slice(-MAX_LOGS + 500) : s.logs.slice();
-                logs.push(e.line);
-                return { logs };
-            });
+        if (e.type === "logs") {
+            useLogStore.getState().append(e.lines);
         } else if (e.type === "task") {
             const prev = useStore.getState().task;
             useStore.setState({ task: e.task });

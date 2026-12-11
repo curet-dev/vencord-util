@@ -2,8 +2,6 @@ import { readdirSync } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
 import type { CompatIssue, PluginCompat } from "@shared/types";
 import spawn from "cross-spawn";
-import { tryExec } from "../core/exec";
-import { getSpawnEnv } from "../core/path";
 import { isDir, readText } from "../plugins/fsutil";
 
 /** Plugins whose imports from Vencord are checked. */
@@ -179,13 +177,33 @@ function collectImports(plugin: CompatPlugin) {
     return imports;
 }
 
+type SpawnEnv = NodeJS.ProcessEnv;
+
+/** Runs git and returns stdout, or null if it fails. Kept free of Electron imports so this module can run in a worker thread. */
+function gitStdout(cwd: string, env: SpawnEnv, args: string[]): Promise<string | null> {
+    return new Promise(resolve => {
+        const chunks: Buffer[] = [];
+        const child = spawn("git", args, { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+        const timer = setTimeout(() => child.kill(), GIT_TIMEOUT_MS);
+        child.stdout?.on("data", (chunk: Buffer) => chunks.push(chunk));
+        child.on("error", () => {
+            clearTimeout(timer);
+            resolve(null);
+        });
+        child.on("close", code => {
+            clearTimeout(timer);
+            resolve(code === 0 ? Buffer.concat(chunks).toString("utf8") : null);
+        });
+    });
+}
+
 /** Reads several files of one Git revision with a single `git cat-file --batch` call. */
-function readBlobs(cwd: string, ref: string, paths: string[]): Promise<Map<string, string>> {
+function readBlobs(cwd: string, env: SpawnEnv, ref: string, paths: string[]): Promise<Map<string, string>> {
     return new Promise(resolve => {
         const result = new Map<string, string>();
         const chunks: Buffer[] = [];
         let size = 0;
-        const child = spawn("git", ["cat-file", "--batch"], { cwd, env: getSpawnEnv(), windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+        const child = spawn("git", ["cat-file", "--batch"], { cwd, env, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
         const timer = setTimeout(() => child.kill(), GIT_TIMEOUT_MS);
 
         child.stdout?.on("data", (chunk: Buffer) => {
@@ -224,13 +242,14 @@ class SourceTree {
 
     private constructor(
         private readonly cwd: string,
+        private readonly env: SpawnEnv,
         private readonly ref: string,
         private readonly files: Set<string>
     ) {}
 
-    static async load(cwd: string, ref: string) {
-        const result = await tryExec("git", ["ls-tree", "-r", "--name-only", "-z", ref, "--", "src"], { cwd, timeoutMs: GIT_TIMEOUT_MS });
-        return result ? new SourceTree(cwd, ref, new Set(result.stdout.split("\0").filter(Boolean))) : null;
+    static async load(cwd: string, env: SpawnEnv, ref: string) {
+        const stdout = await gitStdout(cwd, env, ["ls-tree", "-r", "--name-only", "-z", ref, "--", "src"]);
+        return stdout === null ? null : new SourceTree(cwd, env, ref, new Set(stdout.split("\0").filter(Boolean)));
     }
 
     resolveBase(base: string) {
@@ -251,7 +270,7 @@ class SourceTree {
     async parse(entries: string[]) {
         let frontier = [...new Set(entries)].filter(file => CODE_FILE.test(file) && !this.parsed.has(file));
         for (let depth = 0; frontier.length && depth < MAX_EXPORT_DEPTH; depth++) {
-            const sources = await readBlobs(this.cwd, this.ref, frontier);
+            const sources = await readBlobs(this.cwd, this.env, this.ref, frontier);
             const next = new Set<string>();
             for (const file of frontier) {
                 const source = sources.get(file);
@@ -295,12 +314,18 @@ class SourceTree {
  * syntax can never cause a false alarm. Without it, every name the target does not export is reported – modules whose
  * exports cannot be determined completely are skipped.
  */
-export async function analyzeCompat(repoDir: string, plugins: CompatPlugin[], targetRef: string, baseRef?: string): Promise<PluginCompat[]> {
+export async function analyzeCompat(
+    repoDir: string,
+    plugins: CompatPlugin[],
+    targetRef: string,
+    baseRef?: string,
+    env: SpawnEnv = process.env
+): Promise<PluginCompat[]> {
     const pluginImports = plugins.map(plugin => ({ plugin, imports: collectImports(plugin) }));
     const specifiers = [...new Set(pluginImports.flatMap(entry => entry.imports.map(item => item.module)))];
     if (!specifiers.length) return [];
 
-    const [target, base] = await Promise.all([SourceTree.load(repoDir, targetRef), baseRef ? SourceTree.load(repoDir, baseRef) : null]);
+    const [target, base] = await Promise.all([SourceTree.load(repoDir, env, targetRef), baseRef ? SourceTree.load(repoDir, env, baseRef) : null]);
     if (!target || (baseRef && !base)) return [];
 
     const resolve = (tree: SourceTree | null) => new Map(specifiers.map(specifier => [specifier, tree?.resolveBase(aliasTarget(specifier) ?? "") ?? null]));

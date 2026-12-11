@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## 0.2.2 – 2026-12-11
+
+### Changed
+
+- **Faster start:** the window opens right away. Reading `PATH` from the login shell (which runs the whole shell profile) now happens in the background, and the Git/Node.js/pnpm check is reused instead of being repeated on every refresh. "Check again" on the Install page still checks from scratch.
+- **No more lag while commands run:** output is sent to the window in batches instead of line by line, kept apart from the rest of the app state, and only the last 400 lines are shown (Copy still includes everything).
+- **Compatibility check in the background:** the plugin compatibility check runs in a worker thread, so it no longer blocks the app, and requests that arrive while a check is running share its result.
+- The automatic update checks on the overview start a few seconds after opening and run one after the other, so the app is usable right after start.
+
 ## 0.2.1 – 2026-12-11
 
 ### Fixed

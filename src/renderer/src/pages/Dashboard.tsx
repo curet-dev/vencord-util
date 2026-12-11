@@ -10,6 +10,7 @@ import { Badge, Button, confirmDialog, formatDate, timeAgo } from "../components
 import { act, useBusy, useStore } from "../store";
 
 const AUTO_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+const AUTO_CHECK_DELAY_MS = 2500;
 const DISCORD_POLL_MS = 8000;
 const RECENT_TASK_MS = 120_000;
 
@@ -222,10 +223,18 @@ export function DashboardPage() {
 
     useEffect(() => {
         if (!installed) return;
-        const { config: current } = useStore.getState();
-        const now = Date.now();
-        if (now - (current?.lastUpdate?.checkedAt ?? 0) > AUTO_CHECK_INTERVAL_MS) checkUpdates(true);
-        if (now - (current?.lastPluginCheck ?? 0) > AUTO_CHECK_INTERVAL_MS) checkPluginUpdates(true);
+        // Network checks wait until the first screen is usable and run one after another, not alongside the initial load.
+        let cancelled = false;
+        const timer = setTimeout(async () => {
+            const { config: current } = useStore.getState();
+            const now = Date.now();
+            if (now - (current?.lastUpdate?.checkedAt ?? 0) > AUTO_CHECK_INTERVAL_MS) await checkUpdates(true);
+            if (!cancelled && now - (current?.lastPluginCheck ?? 0) > AUTO_CHECK_INTERVAL_MS) await checkPluginUpdates(true);
+        }, AUTO_CHECK_DELAY_MS);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
     }, [installed]);
 
     const injected = discord.filter(install => install.patch.kind === "source");

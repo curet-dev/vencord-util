@@ -177,7 +177,7 @@ export function InstallPage() {
 
     const recheck = async () => {
         setChecking(true);
-        await refresh("env", "discord", "vencord");
+        await Promise.all([window.vu.env.status(true).then(env => useStore.setState({ env })), refresh("discord", "vencord")]);
         setChecking(false);
     };
 

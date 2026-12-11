@@ -5,7 +5,7 @@ import { getConfig, setConfig } from "../core/config";
 import { UserError } from "../core/errors";
 import { notifyChanged } from "../core/events";
 import { type ExecError, exec, gitOutput } from "../core/exec";
-import { which } from "../core/path";
+import { pathReady, which } from "../core/path";
 import { isBusy, type TaskContext } from "../core/tasks";
 import { requireTools } from "../core/tools";
 
@@ -46,6 +46,7 @@ async function readGitInfo(dir: string) {
 }
 
 export async function getVencordStatus(): Promise<VencordStatus> {
+    await pathReady();
     const dir = vencordDir();
     const exists = existsSync(dir);
     const isRepo = exists && existsSync(join(dir, ".git"));
@@ -119,6 +120,7 @@ function parseCommits(output: string): UpdateCommit[] {
 
 export async function checkVencordUpdates(): Promise<UpdateInfo> {
     const base: UpdateInfo = { behind: 0, ahead: 0, commits: [], checkedAt: Date.now() };
+    await pathReady();
     const dir = vencordDir();
     if (!isVencordRepo(dir) || !which("git")) return { ...base, error: "Vencord is not installed." };
     if (isBusy()) return getConfig().lastUpdate ?? base;

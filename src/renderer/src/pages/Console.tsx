@@ -2,10 +2,10 @@ import { Copy, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { copyLogs, LogView, TaskPanel } from "../components/TaskView";
 import { Button } from "../components/ui";
-import { useStore } from "../store";
+import { clearLogs, useLogStore, useStore } from "../store";
 
 export function ConsolePage() {
-    const logs = useStore(s => s.logs);
+    const logs = useLogStore(s => s.logs);
     const task = useStore(s => s.task);
     const [onlyTask, setOnlyTask] = useState(false);
     const lines = useMemo(() => (onlyTask && task ? logs.filter(l => l.taskId === task.id) : logs), [logs, onlyTask, task]);
@@ -26,15 +26,7 @@ export function ConsolePage() {
                     <Button variant="ghost" size="sm" icon={Copy} onClick={() => copyLogs(lines)}>
                         Copy
                     </Button>
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        icon={Trash2}
-                        onClick={async () => {
-                            await window.vu.clearLogs();
-                            useStore.setState({ logs: [] });
-                        }}
-                    >
+                    <Button variant="ghost" size="sm" icon={Trash2} onClick={clearLogs}>
                         Clear
                     </Button>
                 </div>

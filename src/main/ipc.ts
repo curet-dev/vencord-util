@@ -6,7 +6,6 @@ import { app, BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, type Open
 import { getConfig, setConfig } from "./core/config";
 import { UserError } from "./core/errors";
 import { clearLogs, getLogs, notifyChanged } from "./core/events";
-import { refreshPath } from "./core/path";
 import { cancelCurrentTask, getCurrentTask, isBusy } from "./core/tasks";
 import { getEnvStatus } from "./core/tools";
 import { listDiscordInstalls } from "./discord/discord";
@@ -91,10 +90,7 @@ export function registerIpc() {
     });
     handle("dialog:pickPlugin", pickPluginFiles);
 
-    handle("env:status", async () => {
-        await refreshPath();
-        return getEnvStatus();
-    });
+    handle("env:status", force => getEnvStatus(Boolean(force)));
     handle("env:install", workflows.installToolTask);
 
     handle("discord:list", listDiscordInstalls);

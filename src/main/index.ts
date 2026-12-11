@@ -1,7 +1,7 @@
 import { app, BrowserWindow, nativeTheme } from "electron";
 import { getConfig, setConfig } from "./core/config";
 import { log, notifyChanged } from "./core/events";
-import { refreshPath } from "./core/path";
+import { initQuickPath, pathReady } from "./core/path";
 import { cancelCurrentTask } from "./core/tasks";
 import { findExistingSourceDir } from "./discord/discord";
 import { registerIpc } from "./ipc";
@@ -34,13 +34,15 @@ if (!app.requestSingleInstanceLock()) {
 } else {
     app.on("second-instance", focusExistingWindow);
 
-    app.whenReady().then(async () => {
+    app.whenReady().then(() => {
         nativeTheme.themeSource = "dark";
         app.setAppUserModelId("com.vencordutil.app");
+        initQuickPath();
         cleanStaging();
         registerIpc();
-        await refreshPath().catch(() => undefined);
+        // Open the window first; reading PATH runs the user's shell profile and can take seconds.
         createMainWindow();
+        pathReady();
         adoptExistingClone().catch(error => console.error("Could not detect an existing Vencord clone", error));
         if (app.isPackaged || process.env.VU_UPDATE_MANIFEST_URL) checkAppUpdate();
 

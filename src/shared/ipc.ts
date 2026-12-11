@@ -36,7 +36,7 @@ export interface IpcContract {
     "shell:showItem": (path: string) => void;
     "shell:openExternal": (url: string) => void;
     "dialog:pickPlugin": (mode: "file" | "folder") => string[];
-    "env:status": () => EnvStatus;
+    "env:status": (force?: boolean) => EnvStatus;
     "env:install": (tool: ToolName) => TaskResult;
     "discord:list": () => DiscordInstall[];
     "discord:inject": (ids: string[]) => TaskResult;

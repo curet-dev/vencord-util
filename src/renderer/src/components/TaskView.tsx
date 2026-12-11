@@ -1,8 +1,8 @@
 import type { LogLine, StepStatus, TaskState } from "@shared/types";
 import { AlertTriangle, Ban, CheckCircle2, ChevronDown, Circle, CircleDot, Copy, Loader2, Puzzle, Square, Terminal, Trash2, XCircle } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { buildAndRestart } from "../actions";
-import { useBusy, useStore } from "../store";
+import { clearLogs, useBusy, useLogStore, useStore } from "../store";
 import { Button, fmtTime } from "./ui";
 
 export function StepIcon({ status }: { status: StepStatus }) {
@@ -159,10 +159,22 @@ export function TaskPill() {
     );
 }
 
+/** Only the tail is rendered; the full log stays available for copying. */
+const MAX_VISIBLE_LINES = 400;
+
+const LogRow = memo(function LogRow({ line, showTime }: { line: LogLine; showTime: boolean }) {
+    return (
+        <div className={`log-line ${line.level}`}>
+            {showTime && <span className="ts">{fmtTime(line.ts)}</span>}
+            {line.text}
+        </div>
+    );
+});
+
 export function LogView({ lines, style, showTime = true }: { lines: LogLine[]; style?: React.CSSProperties; showTime?: boolean }) {
     const ref = useRef<HTMLDivElement>(null);
     const stick = useRef(true);
-    const visible = useMemo(() => lines.slice(-1500), [lines]);
+    const visible = useMemo(() => lines.slice(-MAX_VISIBLE_LINES), [lines]);
 
     useLayoutEffect(() => {
         const el = ref.current;
@@ -180,11 +192,9 @@ export function LogView({ lines, style, showTime = true }: { lines: LogLine[]; s
             }}
         >
             {visible.length === 0 && <div className="log-line faint">No output yet.</div>}
+            {lines.length > visible.length && <div className="log-line faint">… {lines.length - visible.length} earlier lines hidden (Copy includes them)</div>}
             {visible.map(l => (
-                <div key={l.id} className={`log-line ${l.level}`}>
-                    {showTime && <span className="ts">{fmtTime(l.ts)}</span>}
-                    {l.text}
-                </div>
+                <LogRow key={l.id} line={l} showTime={showTime} />
             ))}
         </div>
     );
@@ -199,7 +209,7 @@ export function copyLogs(lines: LogLine[]) {
 export function LogDrawer() {
     const open = useStore(s => s.logOpen);
     const setOpen = useStore(s => s.setLogOpen);
-    const logs = useStore(s => s.logs);
+    const logs = useLogStore(s => s.logs);
     const task = useStore(s => s.task);
     if (!open) return null;
     return (
@@ -210,17 +220,7 @@ export function LogDrawer() {
                 {task?.status === "running" && <span className="faint small">· {task.title}</span>}
                 <div className="grow" />
                 <Button size="sm" variant="ghost" icon={Copy} iconOnly title="Copy" onClick={() => copyLogs(logs)} />
-                <Button
-                    size="sm"
-                    variant="ghost"
-                    icon={Trash2}
-                    iconOnly
-                    title="Clear"
-                    onClick={async () => {
-                        await window.vu.clearLogs();
-                        useStore.setState({ logs: [] });
-                    }}
-                />
+                <Button size="sm" variant="ghost" icon={Trash2} iconOnly title="Clear" onClick={clearLogs} />
                 <Button size="sm" variant="ghost" icon={ChevronDown} iconOnly title="Close" onClick={() => setOpen(false)} />
             </div>
             <LogView lines={logs} />

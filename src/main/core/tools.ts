@@ -5,7 +5,7 @@ import { shell } from "electron";
 import { getConfig, paths } from "./config";
 import { UserError } from "./errors";
 import { tryExec } from "./exec";
-import { refreshPath, which } from "./path";
+import { getPathVersion, pathReady, refreshPath, which } from "./path";
 import type { TaskContext } from "./tasks";
 
 const DEFAULT_NODE_MAJOR = 22;
@@ -51,8 +51,9 @@ async function inspectTool(name: ToolName, nodeMajor: number): Promise<ToolInfo>
     return { name, found: true, path, version, ok: true };
 }
 
-export async function getEnvStatus(): Promise<EnvStatus> {
-    const nodeMajor = requiredNodeMajor();
+let envCache: { key: string; status: Promise<EnvStatus> } | null = null;
+
+async function readEnvStatus(nodeMajor: number): Promise<EnvStatus> {
     const [git, node, pnpm] = await Promise.all((["git", "node", "pnpm"] as const).map(tool => inspectTool(tool, nodeMajor)));
     const installer = process.platform === "win32" ? "winget" : process.platform === "darwin" ? "brew" : null;
     return {
@@ -62,6 +63,25 @@ export async function getEnvStatus(): Promise<EnvStatus> {
         installer: installer && which(installer) ? installer : null,
         requiredNodeMajor: nodeMajor
     };
+}
+
+/**
+ * Checking the tools starts three processes (and pnpm is slow to start), so the result is reused until PATH changes or the
+ * user asks to check again with `force`.
+ */
+export async function getEnvStatus(force = false): Promise<EnvStatus> {
+    if (force) await refreshPath();
+    else await pathReady();
+    const nodeMajor = requiredNodeMajor();
+    const key = `${getPathVersion()}|${nodeMajor}`;
+    if (force || envCache?.key !== key) {
+        const status = readEnvStatus(nodeMajor);
+        envCache = { key, status };
+        status.catch(() => {
+            if (envCache?.status === status) envCache = null;
+        });
+    }
+    return envCache.status;
 }
 
 export function requireTools(...tools: ToolName[]) {

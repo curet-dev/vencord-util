@@ -261,7 +261,7 @@ export interface LogLine {
 export type ChangeScope = "config" | "env" | "discord" | "vencord" | "plugins";
 
 export type AppEvent =
-    | { type: "log"; line: LogLine }
+    | { type: "logs"; lines: LogLine[] }
     | { type: "task"; task: TaskState }
     | { type: "changed"; scope: ChangeScope[] }
     | { type: "appUpdate"; state: AppUpdateState };

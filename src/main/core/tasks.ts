@@ -2,6 +2,7 @@ import type { LogLevel, StepStatus, TaskResult, TaskState, TaskStatus } from "@s
 import { hintFor, PluginBuildError } from "./errors";
 import { emit, log } from "./events";
 import { ExecError, type ExecOptions, type ExecResult, exec } from "./exec";
+import { pathReady } from "./path";
 
 export interface TaskContext {
     readonly id: string;
@@ -84,6 +85,7 @@ export async function runTask<T>(title: string, steps: TaskStepDefinition[], run
     publish(state);
 
     try {
+        await pathReady();
         const data = await run(createContext(state, controller));
         settle(state, "success");
         log(`✔ ${title} – done`, "success", state.id);
